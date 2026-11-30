@@ -20,25 +20,66 @@ def is_tree(layer, mat=""):
     return not any(w in s for w in WOOD_FINISH)
 
 
+# 재료 규칙. 영어는 낱말 단위로만 맞춘다("Polysurface"가 poly, "Arch"가 rc로 걸리지 않게).
+# 한국어는 글자 덩어리 안에서 찾되, 다른 뜻 낱말(창고 등)은 먼저 지운다.
+# 1단계: 재료 이름 자체(유리·콘크리트·벽돌…) → 2단계: 부재 이름(벽·슬래브·패널·창…).
+# 같은 단계에서는 위에 있는 규칙이 이긴다. 예: "B_brick wall" → 벽돌, "외벽 패널" → 금속.
 MATERIAL_RULES = [
-    ("금속", ["frame", "mullion", "프레임"]),
-    ("유리", ["glass", "유리", "window", "glazing", "창"]),
-    ("폴리카보네이트", ["polycarbonate", "poly", "ploy", "폴리"]),
-    ("목재", ["clt", "wood", "timber", "목재", "나무"]),
-    ("벽돌", ["brick", "벽돌", "조적"]),
-    ("콘크리트블록", ["pc block", "block", "블록"]),
-    ("콘크리트", ["concrete", "콘크리트", "basement", "rc", "slab", "wall", "structure"]),
-    ("금속", ["metal", "steel", "beam", "column", "frame", "bolt", "paint", "금속", "철", "panel"]),
+    # (분류, 영어 낱말, 한국어 글자)
+    [  # 1단계: 재료 이름
+        ("유리", ["curtain wall", "curtainwall", "glass", "glazing"], ["커튼월", "유리"]),
+        ("폴리카보네이트", ["polycarbonate", "polycarb", "poly", "ploy"], ["폴리카보네이트", "폴리카"]),
+        ("목재", ["clt", "wood", "wooden", "timber", "plywood", "lumber"], ["목재", "나무", "합판", "집성"]),
+        ("벽돌", ["brick", "masonry"], ["벽돌", "조적"]),
+        ("콘크리트블록", ["pc block", "cmu", "block"], ["블록", "블럭"]),
+        ("콘크리트", ["concrete", "rc", "exposed concrete"], ["콘크리트", "노출콘"]),
+        ("금속", ["metal", "steel", "aluminum", "aluminium", "zinc", "copper", "corten", "paint"],
+         ["금속", "철", "스틸", "알루미늄", "징크", "동판", "코르텐"]),
+    ],
+    [  # 2단계: 부재 이름(재료가 안 적혀 있을 때 흔한 재료로)
+        ("금속", ["frame", "mullion", "transom"], ["프레임", "창틀", "멀리언"]),
+        ("유리", ["window", "windows"], ["창호", "창문", "창"]),
+        ("금속", ["panel", "louver", "louvre", "railing", "handrail", "beam", "column", "bolt", "mesh", "grating"],
+         ["패널", "루버", "난간", "철골"]),
+        ("콘크리트", ["wall", "slab", "structure", "basement", "roof", "stair", "stairs", "floor", "parapet", "core",
+                    "foundation", "podium"],
+         ["벽", "슬래브", "구조", "지하", "지붕", "옥상", "계단", "바닥", "파라펫", "코어", "기초"]),
+    ],
 ]
+# 한국어에서 재료 글자를 품고 있지만 다른 뜻인 낱말(지우고 본다)
+KO_EXCLUDE = ("창고", "창업", "철거")
+
+
+def _words(s):
+    """→ (영어 낱말 목록, 한국어 글자 덩어리 목록). CamelCase는 나눈다(CurtainWall → curtain wall)."""
+    import re
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", s)
+    en = re.findall(r"[a-z]+", s.lower())
+    ko = " ".join(re.findall(r"[가-힣]+", s))
+    for w in KO_EXCLUDE:
+        ko = ko.replace(w, " ")
+    return en, ko
+
+
+def _en_hit(keys, en):
+    joined = " " + " ".join(en) + " "
+    for k in keys:
+        if " " in k:
+            if f" {k} " in joined:
+                return True
+        elif any(t == k or t == k + "s" or t == k + "es" for t in en):
+            return True
+    return False
 
 
 def classify(layer, mat):
     if is_tree(layer, mat):
         return "수목"
-    s = f"{layer} {mat}".lower()
-    for cat, keys in MATERIAL_RULES:
-        if any(k in s for k in keys):
-            return cat
+    en, ko = _words(f"{layer} {mat}")
+    for tier in MATERIAL_RULES:
+        for cat, ek, kk in tier:
+            if _en_hit(ek, en) or any(k in ko for k in kk):
+                return cat
     return "기타"
 
 
