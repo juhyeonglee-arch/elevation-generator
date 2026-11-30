@@ -62,8 +62,10 @@ def file_key(path):
     return hashlib.md5(f"{os.path.basename(path)}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:16]
 
 
-def read(path, cache_dir=None, log=print):
+def read(path, cache_dir=None, log=None):
     """→ (parts, info). parts = [(V(m), F, 레이어 전체 이름, 재료 이름)]. info = 레이어 목록·경고."""
+    if log is None:
+        log = lambda msg, frac=None: print(msg)  # noqa: E731  (print에는 frac 인자가 없다)
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
         key = file_key(path)
