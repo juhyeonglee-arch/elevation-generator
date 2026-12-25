@@ -30,6 +30,52 @@ plt.rcParams["hatch.linewidth"] = 0.25
 plt.rcParams["pdf.fonttype"] = 42
 plt.rcParams["svg.fonttype"] = "none"
 
+
+def _speed_up_pdf_fonts():
+    """PDF에 글꼴을 넣을 때(fontTools 부분 글꼴 만들기) 한글 글꼴의 GSUB·GPOS 표를 매번 다시 읽느라
+    콜라주 한 면 저장 시간의 1/3이 들었다. 이 표는 PDF 안 글꼴에서는 쓰이지 않으므로(글자 배치는 이미 끝남)
+    표를 뺀 사본을 한 번 만들어 두고 그것으로 부분 글꼴을 만든다. 글리프 번호는 그대로라 결과 글자는 같다."""
+    import tempfile
+    from matplotlib.backends import _backend_pdf_ps as pdfps
+    orig = getattr(pdfps.get_glyphs_subset, "_elev_orig", pdfps.get_glyphs_subset)
+    font_dir = os.path.normcase(os.path.join(HERE, "fonts"))
+    cache_dir = os.path.join(tempfile.gettempdir(), "elevation_fonts")
+    lite = {}
+
+    def lite_path(path):
+        if path not in lite:
+            lite[path] = None
+            try:
+                from fontTools.ttLib import TTFont
+                st = os.stat(path)
+                dst = os.path.join(cache_dir, f"{os.path.splitext(os.path.basename(path))[0]}_{st.st_size}_{int(st.st_mtime)}.ttf")
+                if not os.path.exists(dst):
+                    os.makedirs(cache_dir, exist_ok=True)
+                    f = TTFont(path)
+                    for t in ("GSUB", "GPOS", "GDEF", "DSIG"):
+                        if t in f:
+                            del f[t]
+                    tmp = f"{dst}.{os.getpid()}.tmp"
+                    f.save(tmp)
+                    os.replace(tmp, dst)
+                lite[path] = dst
+            except Exception:  # 사본을 못 만들면 원래 글꼴로(느리지만 결과는 같음)
+                pass
+        return lite[path]
+
+    def get_glyphs_subset(fontfile, glyphs):
+        path = str(fontfile)
+        if os.path.normcase(os.path.dirname(os.path.abspath(path))) == font_dir and getattr(fontfile, "face_index", 0) == 0:
+            lp = lite_path(path)
+            if lp:
+                fontfile = type(fontfile)(lp, 0) if hasattr(fontfile, "face_index") else lp
+        return orig(fontfile, glyphs)
+    get_glyphs_subset._elev_orig = orig
+    pdfps.get_glyphs_subset = get_glyphs_subset
+
+
+_speed_up_pdf_fonts()
+
 # 선 굵기(도면 mm): 0 윤곽, 1 근경, 2 중경, 3 원경, 4 먼 곳, 5 유리 뒤
 WEIGHTS_MM = [0.50, 0.30, 0.20, 0.14, 0.09, 0.09]
 WEIGHT_NAMES = ["윤곽선", "근경", "중경", "원경", "먼곳", "유리뒤"]
