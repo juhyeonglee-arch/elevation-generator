@@ -140,6 +140,44 @@ def fmt_h(mm):
     return "±0" if abs(mm) < 1 else (f"+{mm:,.0f}" if mm > 0 else f"−{-mm:,.0f}")
 
 
+def text_len(s, size):
+    """글자 줄의 대략 길이(mm). 숫자·쉼표는 좁고 한글은 넓다(Pretendard 기준)."""
+    w = 0.0
+    for ch in s:
+        w += 0.3 if ch in ",.:" else (0.95 if ord(ch) > 0x2E80 else 0.6)
+    return w * size
+
+
+def spread_labels(centers, lengths, gap=1.0):
+    """한 줄(세로)에 놓일 글자들의 가운데 위치를, 서로 겹치지 않으면서 원래 자리에서 되도록 덜 움직이게 정한다.
+    겹치는 것끼리 묶어 묶음 가운데를 원래 자리들의 평균에 두는 방식을 겹침이 없어질 때까지 되풀이한다."""
+    order = sorted(range(len(centers)), key=lambda i: centers[i])
+    groups = [[i] for i in order]
+
+    def place(g):
+        total = sum(lengths[i] for i in g) + gap * (len(g) - 1)
+        # 각 글자를 묶음 안 자리만큼 옮긴 원래 위치들의 평균 = 묶음 시작점
+        offs, acc = [], 0.0
+        for i in g:
+            offs.append(acc + lengths[i] / 2); acc += lengths[i] + gap
+        start = sum(centers[i] - o for i, o in zip(g, offs)) / len(g)
+        return start, total, offs
+    changed = True
+    while changed:
+        changed = False
+        for k in range(len(groups) - 1):
+            s0, t0, _ = place(groups[k]); s1, _, _ = place(groups[k + 1])
+            if s0 + t0 + gap > s1:
+                groups[k] += groups.pop(k + 1); changed = True
+                break
+    res = [0.0] * len(centers)
+    for g in groups:
+        start, _, offs = place(g)
+        for i, o in zip(g, offs):
+            res[i] = start + o
+    return res
+
+
 # ── 주석(레벨·치수·축선·재료 번호·지반) → 도형 목록 ─────────────────────
 def annotations(r, scale, ann):
     """ann = {levels:[(이름,z)], gl, dims, grids, tags:{재료:(번호,이름)}, title, legend}
@@ -217,19 +255,23 @@ def annotations(r, scale, ann):
         if r["top"] - chain[-1] > 0.3:
             chain.append(r["top"])
         xd1, xd2 = xl - 9, xl - 17
-        def vdim(x, z0, z1, layer="치수"):
-            y0, y1 = P.my(z0), P.my(z1)
-            out.append(("line", [(x, y0), (x, y1)], dict(w=0.13, c=INK), layer))
-            for y in (y0, y1):
+        def vdim(x, segs, layer="치수"):
+            """segs = [(z0, z1)] 한 줄에 이어진 치수. 글자(세로)는 구간 가운데에 두되, 구간이 짧아
+            글자끼리 겹치면 spread_labels로 위아래로 벌린다."""
+            ys = sorted({P.my(z) for seg in segs for z in seg})
+            out.append(("line", [(x, ys[0]), (x, ys[-1])], dict(w=0.13, c=INK), layer))
+            for y in ys:
                 out.append(("line", [(x - 1, y - 1), (x + 1, y + 1)], dict(w=0.25, c=INK), layer))
                 out.append(("line", [(x - 1.5, y), (x + 3.5, y)], dict(w=0.09, c=INK), layer))
-            ym = (y0 + y1) / 2 if y1 - y0 >= 8 else y1 + 4.5  # 짧은 구간은 글자를 위로 빼기
-            out.append(("text", x - 1.2, ym, f"{(z1 - z0) * 1000:,.0f}", 2.2, "center", "bottom", layer, 90))
-            out.append(("dimspec", (x + 3.5, y0), (x + 3.5, y1), (x, y0), 90, layer))
+            labs = [f"{(z1 - z0) * 1000:,.0f}" for z0, z1 in segs]
+            lens = [text_len(t, 2.2) for t in labs]
+            mids = spread_labels([(P.my(z0) + P.my(z1)) / 2 for z0, z1 in segs], lens, gap=1.0)
+            for (z0, z1), t, ym in zip(segs, labs, mids):
+                out.append(("text", x - 1.2, ym, t, 2.2, "center", "bottom", layer, 90))
+                out.append(("dimspec", (x + 3.5, P.my(z0)), (x + 3.5, P.my(z1)), (x, P.my(z0)), 90, layer))
         if len(chain) > 2:
-            for a, b in zip(chain[:-1], chain[1:]):
-                vdim(xd1, a, b)
-        vdim(xd2 if len(chain) > 2 else xd1, chain[0], chain[-1])
+            vdim(xd1, list(zip(chain[:-1], chain[1:])))
+        vdim(xd2 if len(chain) > 2 else xd1, [(chain[0], chain[-1])])
     # 축선
     grids = ann.get("grid_list") or []
     if ann.get("grids", True) and grids:
@@ -394,7 +436,7 @@ def _mpl_prim(ax, a, ox, oy, pt):
     elif kind == "text":
         _, x, y, s, size, ha, va, layer, *rot = a
         ax.text(x + ox, y + oy, s, fontsize=size * pt, color=INK, ha=ha, va={"bottom": "bottom", "center": "center"}[va],
-                rotation=rot[0] if rot else 0, zorder=9)
+                rotation=rot[0] if rot else 0, rotation_mode="anchor" if rot else "default", zorder=9)  # 돌린 글자도 SVG처럼 글자 기준으로 맞춤
     elif kind == "circle":
         _, x, y, rr, layer = a
         ax.add_patch(Circle((x + ox, y + oy), rr, facecolor="white", edgecolor=GREY, lw=0.13 * pt, zorder=9))
