@@ -9,6 +9,9 @@ import os
 import numpy as np
 import rhino3dm as r
 
+from . import tess
+
+CACHE_VER = 2
 AUTO_SKIP = ("Make2D",)  # Make2D 결과 선은 항상 뺀다
 
 
@@ -24,6 +27,22 @@ def _mesh_arrays(mesh):
     return v, f
 
 
+def _self_mesh(brep, stats, only_missing=False):
+    """렌더 메시가 없는 Brep을 직접 삼각형으로 나눈다(tess.py)."""
+    faces = range(len(brep.Faces))
+    if only_missing:  # 일부 면만 메시가 없는 경우: 그 면만
+        sub = [i for i in faces if brep.Faces[i].GetMesh(r.MeshType.Any) is None]
+    else:
+        sub = None
+    res, curved = tess.brep_meshes(brep, faces=sub)
+    if res:
+        stats["self_mesh"] += 1
+        stats["curved"] += curved
+    else:
+        stats["no_mesh"] += 1
+    return res
+
+
 def _geom_meshes(g, stats):
     t = type(g).__name__
     out = []
@@ -36,13 +55,17 @@ def _geom_meshes(g, stats):
             else:
                 miss += 1
         if miss:
-            stats["no_mesh"] += 1
+            out += _self_mesh(g, stats, only_missing=miss < len(g.Faces))
     elif t == "Extrusion":
         a = _mesh_arrays(g.GetMesh(r.MeshType.Any))
         if a:
             out.append(a)
         else:
-            stats["no_mesh"] += 1
+            b = g.ToBrep(True)
+            if b is not None:
+                out += _self_mesh(b, stats)
+            else:
+                stats["no_mesh"] += 1
     elif t == "Mesh":
         a = _mesh_arrays(g)
         if a:
@@ -59,7 +82,8 @@ def _xf(x):
 
 def file_key(path):
     st = os.stat(path)
-    return hashlib.md5(f"{os.path.basename(path)}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:16]
+    # CACHE_VER: 읽는 방식이 바뀌면 올려서 예전 캐시를 쓰지 않게 한다(2: 메시 없는 Brep 직접 나누기)
+    return hashlib.md5(f"{os.path.basename(path)}|{st.st_size}|{int(st.st_mtime)}|{CACHE_VER}".encode()).hexdigest()[:16]
 
 
 def read(path, cache_dir=None, log=None):
@@ -92,7 +116,7 @@ def read(path, cache_dir=None, log=None):
         return True
     mats = [mt.Name for mt in m.Materials]
     idefs = {d.Id: d for d in m.InstanceDefinitions}
-    stats = {"no_mesh": 0, "subd": 0, "hidden_obj": 0, "curves": 0}
+    stats = {"no_mesh": 0, "subd": 0, "hidden_obj": 0, "curves": 0, "self_mesh": 0, "curved": 0}
     parts = []
 
     def layer_of(attr):
@@ -166,7 +190,10 @@ def read(path, cache_dir=None, log=None):
     V = np.vstack([p[0] for p in parts]) if parts else np.zeros((1, 3))
     warn = []
     if stats["no_mesh"]:
-        warn.append(f"렌더 메시가 없는 객체 {stats['no_mesh']:,}개는 빠졌어요. 라이노에서 '작게 저장(Save Small)'이 아닌 일반 저장을 하거나, 음영 보기로 한 번 본 뒤 저장해 주세요.")
+        warn.append(f"렌더 메시가 없고 직접 나누지도 못한 객체 {stats['no_mesh']:,}개는 빠졌어요. 라이노에서 '작게 저장(Save Small)'이 아닌 일반 저장을 하거나, 음영 보기로 한 번 본 뒤 저장해 주세요.")
+    if stats["self_mesh"]:
+        warn.append(f"렌더 메시가 없는 객체 {stats['self_mesh']:,}개('작게 저장' 등)는 프로그램이 직접 면을 나눠 읽었어요."
+                    + (" 곡면은 근사라 잘라낸 구멍이 메워질 수 있어요." if stats["curved"] else ""))
     if stats["subd"]:
         warn.append(f"SubD 객체 {stats['subd']:,}개는 아직 읽지 못해요. 라이노에서 ToNURBS 또는 Mesh로 바꿔 주세요.")
     if stats["hidden_obj"]:
