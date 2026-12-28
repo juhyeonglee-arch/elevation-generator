@@ -238,7 +238,7 @@ def _place_people(dst, r, B, o, rng):
 
 # ── 그리기 ────────────────────────────────────────────────────────
 def draw_collage(ax, r, scale, ox, oy, ann, comp):
-    """matplotlib: 땅 띠 → 건물 그림 → 선 → 점경 → 주석."""
+    """matplotlib: 건물 그림 → 선 → 땅 띠(지형 단면 아래를 가림) → 점경 → 주석."""
     from matplotlib.collections import LineCollection
     from . import draw
     P = draw.Paper(r, scale)

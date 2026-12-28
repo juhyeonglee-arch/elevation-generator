@@ -426,7 +426,8 @@ def _mpl_prim(ax, a, ox, oy, pt):
         if sty == "earth":
             ax.add_patch(MPoly(pts, closed=True, facecolor="#e9e9e9", edgecolor="#999", hatch="////", lw=0, zorder=6))
         elif sty == "earth-collage":
-            ax.add_patch(MPoly(pts, closed=True, facecolor=EARTH_COLLAGE, edgecolor="none", lw=0, zorder=0.5))
+            # 땅 띠는 건물 그림·선 위(점경 아래)에: 지형 단면보다 낮게 내려간 뒤쪽 건물 밑동을 가린다(SVG와 같은 순서)
+            ax.add_patch(MPoly(pts, closed=True, facecolor=EARTH_COLLAGE, edgecolor="none", lw=0, zorder=3.9))
         else:
             if sty == "levelmark-ink":
                 ax.add_patch(MPoly(pts, closed=True, facecolor=INK, edgecolor="none", lw=0, zorder=9))
