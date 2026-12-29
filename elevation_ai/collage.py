@@ -69,13 +69,16 @@ def compose(r, scale, mat_tex=None, opts=None, parts=None, north=0.0, user_trees
     pp = part[ys, xs]
     uu = u0 + (xs + 0.5) * px
     vv = vtop - (ys + 0.5) * px
-    cat_of_part = np.array([c if c in BASE else "기타" for c in cats])
+    base_names = list(BASE)
+    # 재료 이름 → 번호(픽셀마다 문자열을 비교하면 느리다). 지형은 -1
+    code_of_part = np.array([base_names.index(c if c in BASE else "기타") for c in cats], np.int16)
     is_t = terr[pp]
+    code = np.where(is_t, -1, code_of_part[pp])
     rgb = np.zeros((len(pp), 3), np.float32)
     # 부재마다 색을 아주 조금 다르게(같은 재료라도 판·동마다 다른 느낌)
     jit = 1.0 + rng.uniform(-o["jitter"], o["jitter"], (nparts, 1)) + rng.uniform(-o["jitter"] / 3, o["jitter"] / 3, (nparts, 3))
-    for c in BASE:
-        sel = (cat_of_part[pp] == c) & ~is_t
+    for ci, c in enumerate(base_names):
+        sel = code == ci
         if not sel.any():
             continue
         col = np.array(BASE[c], np.float32)
@@ -92,7 +95,8 @@ def compose(r, scale, mat_tex=None, opts=None, parts=None, north=0.0, user_trees
         if c == "유리":  # 유리: 위가 조금 밝은 하늘 반사
             h = (vv[sel] - B["anchor_v"][pp[sel]]) % 3.5 / 3.5
             rgb[sel] *= (0.94 + 0.08 * h)[:, None]
-        rgb[sel] *= jit[pp[sel]]
+    bld = ~is_t
+    rgb[bld] *= jit[pp[bld]]
     rgb[is_t] = TERRAIN_RGB
     img = np.full((H, W, 3), 255.0, np.float32)
     img[ys, xs] = rgb
@@ -100,13 +104,17 @@ def compose(r, scale, mat_tex=None, opts=None, parts=None, north=0.0, user_trees
     sh = B["shadow"].astype(np.float32)
     s = max(0.5, o["shadow_soft"] / px)
     sh = imgops.gaussian_filter(sh, s) * valid
-    img = img * (1.0 - sh[..., None] * (1.0 - SHADE))
     # 깊이 흐림: 건물 맨 앞에서 멀수록 흰 막
     dz = np.where(valid, zb - B["bld_front"], 0.0)
-    k = np.clip((dz - o["veil_start"]) / max(o["veil_end"] - o["veil_start"], 1e-6), 0, 1) * o["veil_max"]
-    img = img * (1 - k[..., None]) + 255.0 * k[..., None]
-    alpha = np.where(valid, 255, 0).astype(np.uint8)
-    base = np.dstack([np.clip(img, 0, 255).astype(np.uint8), alpha])
+    k = (np.clip((dz - o["veil_start"]) / max(o["veil_end"] - o["veil_start"], 1e-6), 0, 1) * o["veil_max"]).astype(np.float32)
+    # 그림자(곱하기)와 흰 막을 한 번에: img·(1-sh·(1-SHADE))·(1-k) + 255·k  (큰 3채널 배열은 제자리 연산으로)
+    img *= 1.0 - sh[..., None] * (1.0 - SHADE).astype(np.float32)
+    img *= (1.0 - k)[..., None]
+    img += (255.0 * k)[..., None]
+    np.clip(img, 0, 255, out=img)
+    base = np.empty((H, W, 4), np.uint8)
+    base[..., :3] = img
+    base[..., 3] = np.where(valid, 255, 0)
     sprites = np.zeros((H, W, 4), np.float32)
     n_tree = n_people = 0
     if o.get("trees") != "off":

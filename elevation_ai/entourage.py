@@ -107,7 +107,14 @@ def tree_images(user_dir=None):
         files = sorted(glob.glob(os.path.join(user_dir, "*.png")))
     if not files:
         files = ensure_builtin()
-    return [Image.open(f).convert("RGBA") for f in files]
+    key = tuple((f, os.path.getsize(f), os.path.getmtime(f)) for f in files)
+    if key not in _TREE_CACHE:  # 면마다 다시 읽지 않게(그림은 읽기만 하므로 같이 써도 된다)
+        _TREE_CACHE.clear()
+        _TREE_CACHE[key] = [Image.open(f).convert("RGBA") for f in files]
+    return list(_TREE_CACHE[key])
+
+
+_TREE_CACHE = {}
 
 
 def person_silhouette(height_m, px, seed=0, color=(128, 128, 128), alpha=0.72):
