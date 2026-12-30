@@ -306,10 +306,37 @@ def annotations(r, scale, ann):
         x = max(t[0], lastx + 5.6); lastx = x
         # 지시선이 너무 길면(높은 건물 아래쪽 면) 그 면 바로 위에 번호를 둔다
         yt = ytag if len(t) < 5 or ytag - t[4] < 30 else t[4] + 5.5
+        if yt != ytag and _tag_hits_drawing(r, P, x, yt):
+            yt = ytag  # 가까운 자리가 나무 위면 건물 위 빈 곳으로
         out.append(("line", [(t[0], t[1]), (t[0], yt - 4.5), (x, yt - 2.3)], dict(w=0.09, c=INK), "재료표"))
         out.append(("dot", t[0], t[1], "재료표"))
         out.append(("tag", x, yt, str(t[2]), "재료표"))
     return out
+
+
+def _tag_hits_drawing(r, P, x, y, rad=2.8, cats=("수목",)):
+    """종이 (x, y)에 놓을 번호 동그라미가 나무 같은 앞쪽 부재 면과 겹치는지.
+    건물 벽 위는 괜찮다(흰 동그라미가 벽 위에 얹히는 것은 흔한 표기)."""
+    from shapely.geometry import Point
+    cx, cy, cr = x / P.k, (P.H - y) / P.k, rad / P.k  # 픽셀 좌표
+    comp = r.get("collage")
+    if comp is not None and comp.get("sprites") is not None:  # 콜라주: 그려 넣은 나무·사람 그림
+        a = comp["sprites"][..., 3]
+        y0, y1 = max(0, int(cy - cr)), min(a.shape[0], int(cy + cr) + 1)
+        x0, x1 = max(0, int(cx - cr)), min(a.shape[1], int(cx + cr) + 1)
+        if y1 > y0 and x1 > x0:
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            inside = (yy + 0.5 - cy) ** 2 + (xx + 0.5 - cx) ** 2 <= cr * cr
+            if (a[y0:y1, x0:x1][inside] > 40).mean() > 0.03:
+                return True
+    c = Point(cx, cy).buffer(cr, 16)
+    for it in r.get("layer_polys", {}).values():
+        if it.get("cat") not in cats:
+            continue
+        for p in it["polys"]:
+            if p.intersects(c):
+                return True
+    return False
 
 
 def tag_points(r, scale, tags):
