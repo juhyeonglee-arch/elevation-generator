@@ -220,23 +220,32 @@ def annotations(r, scale, ann):
     # 레벨
     xlev = xr + 10
     last_ty = -1e9
+    last_my = -1e9
+    tri_h = 1.5 if collage else 2.2  # 레벨 삼각형 높이(mm)
     for name, z in [("GL", gl)] + [(n, z) for n, z in levels if abs(z - gl) > 0.05]:
         y = P.my(z)
-        ty = max(y + 0.3, last_ty + 3.2)  # 가까운 레벨 글자가 겹치지 않게
+        # 가까운 레벨(1층 바닥과 GL 등)은 삼각형끼리 겹치므로 위로 올리고, 꼭짓점에서 레벨선까지 가는 선을 잇는다
+        my = max(y, last_my + 3.2) if y - last_my < tri_h + 0.4 else y  # 겹칠 때만, 글자 줄 간격만큼
+        last_my = my
+        ty = max(y + 0.3, my + 0.3, last_ty + 3.2)  # 가까운 레벨 글자가 겹치지 않게
         last_ty = ty
         hh = (z - gl) * 1000
         if collage:  # 작은 검은 삼각형 + 미터 두 자리(+ 해발), 긴 레벨선 없이
             el = ann.get("el_base")
             mtxt = "±0.00" if abs(hh) < 1 else f"{hh / 1000:+.2f}"
             lab = (f"{name}  " if name != "GL" else "") + mtxt + (f" = EL {el + hh / 1000:.2f}" if el is not None else "")
-            out.append(("poly", [(xr + 3, y), (xr + 1.9, y + 1.5), (xr + 4.1, y + 1.5)], "levelmark-ink", "레벨"))
+            out.append(("poly", [(xr + 3, my), (xr + 1.9, my + 1.5), (xr + 4.1, my + 1.5)], "levelmark-ink", "레벨"))
+            if my > y + 1e-6:
+                out.append(("line", [(xr + 3, y), (xr + 3, my)], dict(w=0.1, c=INK), "레벨"))
             out.append(("line", [(xr + 0.8, y), (xr + 5.2, y)], dict(w=0.1, c=INK), "레벨"))
             out.append(("text", xr + 5.6, ty, lab, 2.2, "left", "bottom", "레벨"))
             continue
         # 레벨선은 건물 바깥에만(창호 위를 가로지르지 않게)
         out.append(("line", [(xl - 4, y), (xl - 1, y)], dict(w=0.13, c=BLUE), "레벨"))
         out.append(("line", [(xr + 1.5, y), (xlev + 3, y)], dict(w=0.13, c=BLUE, dash=(6, 3)), "레벨"))
-        out.append(("poly", [(xlev + 5, y), (xlev + 3.6, y + 2.2), (xlev + 6.4, y + 2.2)],
+        if my > y + 1e-6:
+            out.append(("line", [(xlev + 3, y), (xlev + 5, y), (xlev + 5, my)], dict(w=0.13, c=BLUE), "레벨"))
+        out.append(("poly", [(xlev + 5, my), (xlev + 3.6, my + 2.2), (xlev + 6.4, my + 2.2)],
                     "levelmark-gl" if name == "GL" else "levelmark", "레벨"))
         lab = f"{name}  {fmt_h(hh)}" if name in ("GL",) else f"{name}  FL {fmt_h(hh)}" if name[-1] == "F" and name != "RF" else f"{name}  {fmt_h(hh)}"
         out.append(("text", xlev + 8, ty, lab, 2.6, "left", "bottom", "레벨"))
