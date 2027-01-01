@@ -245,6 +245,30 @@ def _place_people(dst, r, B, o, rng):
 
 
 # ── 그리기 ────────────────────────────────────────────────────────
+def alpha_box(a, pad=2):
+    """알파가 있는 곳을 감싸는 (r0, r1, c0, c1). 전부 투명하면 None. 가장자리 보간을 위해 pad 픽셀 여유."""
+    rows = np.flatnonzero(a.any(axis=1))
+    if not len(rows):
+        return None
+    cols = np.flatnonzero(a.any(axis=0))
+    h, w = a.shape
+    return (max(rows[0] - pad, 0), min(rows[-1] + 1 + pad, h), max(cols[0] - pad, 0), min(cols[-1] + 1 + pad, w))
+
+
+def _imshow_crop(ax, img, ext, zorder):
+    """투명한 바깥을 잘라낸 그림만 넘긴다(같은 자리·같은 크기). 나무·사람 층은 대부분 비어 있어서
+    다시 표본화·PDF 그림 인코딩할 픽셀이 크게 준다."""
+    b = alpha_box(img[..., 3])
+    if b is None:
+        return
+    r0, r1, c0, c1 = b
+    h, w = img.shape[:2]
+    dx = (ext[1] - ext[0]) / w
+    dy = (ext[3] - ext[2]) / h
+    ax.imshow(img[r0:r1, c0:c1], extent=(ext[0] + c0 * dx, ext[0] + c1 * dx, ext[3] - r1 * dy, ext[3] - r0 * dy),
+              zorder=zorder, interpolation="bilinear")
+
+
 def draw_collage(ax, r, scale, ox, oy, ann, comp):
     """matplotlib: 건물 그림 → 선 → 땅 띠(지형 단면 아래를 가림) → 점경 → 주석."""
     from matplotlib.collections import LineCollection
@@ -252,7 +276,7 @@ def draw_collage(ax, r, scale, ox, oy, ann, comp):
     P = draw.Paper(r, scale)
     pt = 72 / 25.4
     ext = (ox, ox + r["W"] * P.k, oy, oy + r["H"] * P.k)
-    ax.imshow(comp["base"], extent=ext, zorder=1, interpolation="bilinear")
+    _imshow_crop(ax, comp["base"], ext, zorder=1)
     groups = {}
     for pts, w, l, tn in r["lines"]:
         groups.setdefault((w, tn), []).append(np.c_[pts[:, 0] * P.k + ox, P.H - pts[:, 1] * P.k + oy])
@@ -260,8 +284,7 @@ def draw_collage(ax, r, scale, ox, oy, ann, comp):
         lw, col = line_style(w, tn, scale)
         ax.add_collection(LineCollection(ls, colors=col, linewidths=lw * pt, capstyle="round", joinstyle="round",
                                          zorder=3 + (5 - w) * 0.1))
-    if comp["sprites"][..., 3].any():
-        ax.imshow(comp["sprites"], extent=ext, zorder=4, interpolation="bilinear")
+    _imshow_crop(ax, comp["sprites"], ext, zorder=4)
     for a in draw.annotations(r, scale, ann):
         draw._mpl_prim(ax, a, ox, oy, pt)
 
