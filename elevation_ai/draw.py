@@ -316,11 +316,22 @@ def annotations(r, scale, ann):
         # 지시선이 너무 길면(높은 건물 아래쪽 면) 그 면 바로 위에 번호를 둔다
         yt = ytag if len(t) < 5 or ytag - t[4] < 30 else t[4] + 5.5
         if yt != ytag and _tag_hits_drawing(r, P, x, yt):
-            yt = ytag  # 가까운 자리가 나무 위면 건물 위 빈 곳으로
+            yt = _free_tag_y(r, P, x, yt, ytag)  # 가까운 자리가 나무 위면 그 위로 올려 빈 곳을 찾는다
         out.append(("line", [(t[0], t[1]), (t[0], yt - 4.5), (x, yt - 2.3)], dict(w=0.09, c=INK), "재료표"))
         out.append(("dot", t[0], t[1], "재료표"))
         out.append(("tag", x, yt, str(t[2]), "재료표"))
     return out
+
+
+def _free_tag_y(r, P, x, y0, ytag, step=1.4):
+    """y0에서 위로 올라가며 나무와 겹치지 않는 첫 번호 자리. 건물 위 번호 줄(ytag)까지 없으면 ytag.
+    (예전에는 곧바로 ytag로 가서, 높은 건물이 옆에 있으면 지시선이 종이 절반을 가로질렀다.)"""
+    y = y0 + step
+    while y < ytag:
+        if not _tag_hits_drawing(r, P, x, y):
+            return y
+        y += step
+    return ytag
 
 
 def _tag_hits_drawing(r, P, x, y, rad=2.8, cats=("수목",)):
